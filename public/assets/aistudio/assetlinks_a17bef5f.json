@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "studio.ai.buku_kas_petualang.twa",
+        "sha256_cert_fingerprints": ["ED:BA:AE:D6:C5:AC:B3:7A:C1:E8:CB:AE:F2:FA:DB:89:2C:05:78:A8:6D:05:BC:A0:8F:A2:F1:04:68:6E:91:C2"]
+      }
+    }]
