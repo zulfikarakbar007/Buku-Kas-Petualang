@@ -41,13 +41,21 @@ export async function exportToExcel(
     cell.alignment = { horizontal: 'center' };
   };
 
-  ws.columns = [6, 14, 36, 28, 18, 18].map((width) => ({ width }));
+  ws.columns = [6, 14, 34, 26, 18, 18, 32].map((width) => ({ width }));
   const periodTitle =
     filename.includes('semua') || !monthKey
       ? 'Semua Data'
       : `${nm(monthKey)}${cycleLabel ? ` (${cycleLabel})` : ''}`;
-  judulSheet(ws, 'Buku Kas Petualang: ' + periodTitle, 6);
-  ws.getRow(3).values = ['No', 'Tanggal', 'Nama', 'Kategori', 'Pemasukan', 'Pengeluaran'];
+  judulSheet(ws, 'Buku Kas Petualang: ' + periodTitle, 7);
+  ws.getRow(3).values = [
+    'No',
+    'Tanggal',
+    'Nama',
+    'Kategori',
+    'Pemasukan',
+    'Pengeluaran',
+    'Catatan',
+  ];
   kepala(ws.getRow(3));
 
   d.forEach((x, i) => {
@@ -59,11 +67,12 @@ export async function exportToExcel(
       stripLeadingEmoji(x.kat),
       inc ? x.jml : null,
       inc ? null : x.jml,
+      x.catatan ?? '',
     ]);
     r.getCell(2).numFmt = 'dd/mm/yyyy';
     r.getCell(5).numFmt = RP;
     r.getCell(6).numFmt = RP;
-    for (let col = 1; col <= 6; col++) {
+    for (let col = 1; col <= 7; col++) {
       const cell = r.getCell(col);
       cell.border = { top: tepi, left: tepi, bottom: tepi, right: tepi };
       if (i % 2 === 1) cell.fill = isi('FFFFF4D8');

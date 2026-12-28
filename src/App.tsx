@@ -29,6 +29,7 @@ import {
   DEFAULT_MASUK,
   type Entry,
   getCycleRange,
+  getLeadingEmoji,
   getPeriodForDate,
   hariIni,
   type Jenis,
@@ -241,10 +242,12 @@ export default function App() {
   const [tgl, setTgl] = useState<string>(hariIni());
   const [nama, setNama] = useState<string>('');
   const [jml, setJml] = useState<string>('');
+  const [catatan, setCatatan] = useState<string>('');
   const [kat, setKat] = useState<string>(() => tebakKeluar('', initial.db));
   const [pilihJenisManual, setPilihJenisManual] = useState<boolean>(false);
   const [pilihKatManual, setPilihKatManual] = useState<boolean>(false);
   const [deleteArmId, setDeleteArmId] = useState<number | null>(null);
+  const [expandedNoteId, setExpandedNoteId] = useState<number | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const namaInputRef = useRef<HTMLInputElement | null>(null);
   const jmlInputRef = useRef<HTMLInputElement | null>(null);
@@ -819,7 +822,12 @@ export default function App() {
     return monthEntries.filter((x) => {
       if (filterJenis !== 'all' && x.tipe !== filterJenis) return false;
       if (filterKat && x.kat !== filterKat) return false;
-      if (q && !x.nama.toLowerCase().includes(q) && !x.kat.toLowerCase().includes(q)) {
+      if (
+        q &&
+        !x.nama.toLowerCase().includes(q) &&
+        !x.kat.toLowerCase().includes(q) &&
+        !(x.catatan ?? '').toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
@@ -971,17 +979,35 @@ export default function App() {
       nextArah[cleanName.toLowerCase()] = jenis;
     }
 
+    const cleanNote = catatan.trim().slice(0, 120);
     let nextT: Entry[];
     if (editId !== null) {
-      nextT = db.t.map((item) =>
-        item.id === editId
-          ? { ...item, tgl, nama: cleanName, jml: amount, kat, tipe: jenis }
-          : item
-      );
+      nextT = db.t.map((item) => {
+        if (item.id !== editId) return item;
+        const nextItem: Entry = {
+          id: item.id,
+          tgl,
+          nama: cleanName,
+          jml: amount,
+          kat,
+          tipe: jenis,
+        };
+        if (cleanNote) nextItem.catatan = cleanNote;
+        return nextItem;
+      });
     } else {
       const maxId = db.t.reduce((m, item) => Math.max(m, item.id), 0);
       const nextId = Math.max(Date.now(), maxId + 1);
-      nextT = [...db.t, { id: nextId, tgl, nama: cleanName, jml: amount, kat, tipe: jenis }];
+      const newEntry: Entry = {
+        id: nextId,
+        tgl,
+        nama: cleanName,
+        jml: amount,
+        kat,
+        tipe: jenis,
+      };
+      if (cleanNote) newEntry.catatan = cleanNote;
+      nextT = [...db.t, newEntry];
     }
 
     const targetPeriod = getPeriodForDate(tgl, db.tglGajian);
@@ -1004,6 +1030,7 @@ export default function App() {
     setPilihKatManual(false);
     setNama('');
     setJml('');
+    setCatatan('');
     setKat(tebakKeluar('', nextDb));
     setMsg(
       inc
@@ -1020,6 +1047,7 @@ export default function App() {
     setTgl(entry.tgl);
     setNama(entry.nama);
     setJml(String(entry.jml));
+    setCatatan(entry.catatan ?? '');
     setKat(entry.kat);
     setPilihJenisManual(true);
     setPilihKatManual(true);
@@ -1036,6 +1064,7 @@ export default function App() {
     setJenis('out');
     setNama('');
     setJml('');
+    setCatatan('');
     setKat(tebakKeluar('', db));
     setPilihJenisManual(false);
     setPilihKatManual(false);
@@ -1158,9 +1187,6 @@ export default function App() {
         .reverse(),
     [db.bulan, db.t, db.tglGajian]
   );
-
-  // Number counter helper for ledger rows
-  let runningNo = 0;
 
   if (!storageReady) {
     return <div className="min-h-[100dvh] bg-[#3B2816]" aria-busy="true" />;
@@ -1398,6 +1424,11 @@ export default function App() {
                             <div className="text-[15px] text-[#e5cfa8]">
                               {x.tgl.slice(8)}/{x.tgl.slice(5, 7)}/{x.tgl.slice(0, 4)}
                             </div>
+                            {x.catatan && (
+                              <div className="mt-0.5 break-words text-[15px] leading-snug text-[#d6be96]">
+                                {x.catatan}
+                              </div>
+                            )}
                           </div>
                           <div className="shrink-0 text-right text-[18px] text-[#ffe060]">
                             -Rp {rp(x.jml)}
@@ -1719,7 +1750,7 @@ export default function App() {
             ...(db.t.length
               ? [
                   {
-                    label: isExporting ? 'MENYIAPKAN...' : 'BACKUP EXCEL',
+                    label: isExporting ? 'MENYIAPKAN...' : 'EXPORT EXCEL',
                     action: () => void handleExport(db.t, 'buku-kas-semua.xlsx'),
                   },
                 ]
@@ -2005,6 +2036,8 @@ export default function App() {
                 setFilterJenis('all');
                 setFilterKat('');
                 setEditId(null);
+                setCatatan('');
+                setExpandedNoteId(null);
                 setDeleteArmId(null);
                 setMsg('');
                 setMsgIsError(false);
@@ -2317,7 +2350,19 @@ export default function App() {
                 ))}
               </select>
 
-              <div className="flex gap-2">
+              <input
+                type="text"
+                inputMode="text"
+                enterKeyHint="done"
+                maxLength={120}
+                aria-label="Catatan"
+                placeholder="Catatan (opsional)"
+                className="bkp-input"
+                value={catatan}
+                onChange={(e) => setCatatan(e.target.value)}
+              />
+
+              <div className="flex gap-2 min-[560px]:col-span-2">
                 {editId !== null && (
                   <button type="button" className="bkp-btn" onClick={handleCancelEdit}>
                     Batal
@@ -2430,25 +2475,50 @@ export default function App() {
                           </span>
                         </div>
                         {items.map((x) => {
-                          runningNo += 1;
                           const isInc = x.tipe === 'in';
+                          const katEmoji = getLeadingEmoji(x.kat);
                           return (
                             <div key={x.id} className="bkp-card-item">
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5">
+                                <span
+                                  className="bkp-cat-slot"
+                                  title={x.kat}
+                                  aria-label={x.kat}
+                                >
+                                  {katEmoji || x.kat.trim().charAt(0).toUpperCase() || '•'}
+                                </span>
                                 <div className="min-w-0 flex-1">
-                                  <div className="break-words text-[18px] leading-tight text-[#fff0c8]">
+                                  <div className="truncate text-[18px] leading-tight text-[#fff0c8]">
                                     {x.nama}
                                   </div>
-                                  <div className="text-[15px] text-[#e5cfa8]">
-                                    #{runningNo} · {x.kat}
+                                  <div className="flex items-baseline gap-1.5 text-[16px] leading-tight tabular-nums">
+                                    <span style={{ color: isInc ? '#80ff90' : '#ffe060' }}>
+                                      {isInc ? '+' : '-'}
+                                      {rp(x.jml)}
+                                    </span>
+                                    {!katEmoji && (
+                                      <span className="truncate text-[14px] text-[#cbb28c]">
+                                        · {x.kat}
+                                      </span>
+                                    )}
                                   </div>
-                                </div>
-                                <div
-                                  className="shrink-0 text-right text-[18px] tabular-nums"
-                                  style={{ color: isInc ? '#80ff90' : '#fff0c8' }}
-                                >
-                                  {isInc ? '+' : '-'}
-                                  {rp(x.jml)}
+                                  {x.catatan && (
+                                    <button
+                                      type="button"
+                                      className={`mt-0.5 block w-full text-left text-[14px] leading-snug text-[#d6be96] ${
+                                        expandedNoteId === x.id
+                                          ? 'break-words whitespace-normal'
+                                          : 'truncate'
+                                      }`}
+                                      onClick={() =>
+                                        setExpandedNoteId((prev) =>
+                                          prev === x.id ? null : x.id
+                                        )
+                                      }
+                                    >
+                                      {x.catatan}
+                                    </button>
+                                  )}
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1">
                                   <button
@@ -2516,7 +2586,14 @@ export default function App() {
                                   <td className="whitespace-nowrap tabular-nums">
                                     {x.tgl.slice(8)}/{x.tgl.slice(5, 7)}
                                   </td>
-                                  <td>{x.nama}</td>
+                                  <td>
+                                    <div>{x.nama}</div>
+                                    {x.catatan && (
+                                      <div className="text-[14px] leading-tight text-[#d6be96]">
+                                        {x.catatan}
+                                      </div>
+                                    )}
+                                  </td>
                                   <td className="whitespace-nowrap">{x.kat}</td>
                                   <td
                                     className="num"

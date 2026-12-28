@@ -8,6 +8,7 @@ export interface Entry {
   jml: number;
   kat: string;
   tipe: Jenis;
+  catatan?: string;
 }
 
 export interface BkpDB {
@@ -139,14 +140,18 @@ function sanitizeEntries(raw: unknown): Entry[] {
       typeof rec.id === 'number' && Number.isFinite(rec.id)
         ? rec.id
         : Date.now() + out.length;
-    out.push({
+    const cleanNote =
+      typeof rec.catatan === 'string' ? rec.catatan.trim().slice(0, 120) : '';
+    const entry: Entry = {
       id,
       tgl: rec.tgl,
       nama: rec.nama.trim(),
       jml: Math.round(rec.jml),
       kat: rec.kat,
       tipe: rec.tipe === 'in' ? 'in' : 'out',
-    });
+    };
+    if (cleanNote) entry.catatan = cleanNote;
+    out.push(entry);
   }
   return out;
 }
@@ -268,14 +273,14 @@ export function mergeEntries(existing: Entry[], incoming: Entry[]): {
 } {
   const merged = [...existing];
   const seenIds = new Set(existing.map((x) => x.id));
-  const seenSig = new Set(
-    existing.map((x) => `${x.tgl}|${x.tipe}|${x.nama.toLowerCase()}|${x.jml}|${x.kat}`)
-  );
+  const entrySig = (x: Entry) =>
+    `${x.tgl}|${x.tipe}|${x.nama.toLowerCase()}|${x.jml}|${x.kat}|${(x.catatan ?? '').toLowerCase()}`;
+  const seenSig = new Set(existing.map(entrySig));
   let addedCount = 0;
   let maxId = existing.reduce((m, x) => Math.max(m, x.id), Date.now());
 
   for (const item of incoming) {
-    const sig = `${item.tgl}|${item.tipe}|${item.nama.toLowerCase()}|${item.jml}|${item.kat}`;
+    const sig = entrySig(item);
     if (seenSig.has(sig)) continue;
     let nextId = item.id;
     if (seenIds.has(nextId)) {
@@ -423,4 +428,9 @@ export function getActiveTimePeriod(mode: TimeMode): Exclude<TimeMode, 'auto'> {
 
 export function stripLeadingEmoji(label: string): string {
   return label.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+}
+
+export function getLeadingEmoji(label: string): string {
+  const m = label.match(/^[^\p{L}\p{N}]+/u);
+  return m ? m[0].trim() : '';
 }
