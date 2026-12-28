@@ -19,6 +19,7 @@ import {
 } from './bkp/audio';
 import {
   arah,
+  type BackupScope,
   type BkpDB,
   buildBackupJson,
   clampPayday,
@@ -44,7 +45,9 @@ import {
 } from './bkp/data';
 import { exportToExcel } from './bkp/excel';
 import { saveExportFile } from './bkp/nativeFile';
+import { clearNativeDB, loadNativeDB, persistNativeDB } from './bkp/nativeStorage';
 import { PixelScene } from './components/PixelScene';
+import { ChainScrollBox } from './components/ChainScrollBox';
 import { RpgStatusRecap } from './components/RpgStatusRecap';
 import { usePWAInstall } from './hooks/usePWAInstall';
 
@@ -59,6 +62,8 @@ type Screen =
   | 'opsi-sound'
   | 'opsi-bg'
   | 'opsi-data'
+  | 'opsi-backup'
+  | 'export-mode'
   | 'musik'
   | 'hapus-lagu'
   | 'kelola'
@@ -75,6 +80,7 @@ interface MenuItem {
   label: string;
   action: () => void;
   active?: boolean;
+  danger?: boolean;
 }
 
 function TitleLeaf({ side }: { side: 'left' | 'right' }) {
@@ -158,7 +164,9 @@ function MenuBox({
           <button
             key={i}
             type="button"
-            className={`bkp-menu-btn ${item.active ? 'is-active' : ''}`}
+            className={`bkp-menu-btn ${item.active ? 'is-active' : ''} ${
+              item.danger ? 'is-danger' : ''
+            }`}
             onFocus={() => {
               if (!skipFocusSfxRef.current) playSfx([440]);
             }}
@@ -192,6 +200,11 @@ function MenuBox({
 
 export default function App() {
   const [initial] = useState(() => loadDB());
+  const [storageReady, setStorageReady] = useState<boolean>(() => !Capacitor.isNativePlatform());
+  const storageReadyRef = useRef<boolean>(storageReady);
+  useEffect(() => {
+    storageReadyRef.current = storageReady;
+  }, [storageReady]);
   const [db, setDb] = useState<BkpDB>(initial.db);
   const [screen, setScreen] = useState<Screen>(() =>
     initial.db.namaUser.trim() ? 'sambutan' : 'onboarding'
@@ -234,6 +247,7 @@ export default function App() {
   const [deleteArmId, setDeleteArmId] = useState<number | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const namaInputRef = useRef<HTMLInputElement | null>(null);
+  const jmlInputRef = useRef<HTMLInputElement | null>(null);
 
   // Search & filter state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -247,6 +261,7 @@ export default function App() {
 
   // JSON Import state
   const [pendingImport, setPendingImport] = useState<BkpDB | null>(null);
+  const [pendingImportScope, setPendingImportScope] = useState<BackupScope>('all');
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
 
   // Category manager state
@@ -274,12 +289,61 @@ export default function App() {
     });
   }, [db.musik, db.lagu, db.suara, db.volMusik]);
 
+  // Hydrate permanent Directory.Data storage on native Capacitor builds before rendering UI
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let active = true;
+
+    loadNativeDB()
+      .then((res) => {
+        if (!active) return;
+        const loaded = res.db;
+        const period = getPeriodForDate(hariIni(), loaded.tglGajian);
+        setDb(loaded);
+        setActiveMonth(period);
+        setStatusMonth(period);
+        setNewMonthVal(period);
+        setNewPaydayDraft(loaded.tglGajian);
+        setPaydayDraft(loaded.tglGajian);
+        setNameDraft(loaded.namaUser);
+        setKat(tebakKeluar('', loaded));
+        if (res.error) {
+          setMsg(res.error);
+          setMsgIsError(true);
+        }
+        const nextScreen: Screen = loaded.namaUser.trim() ? 'sambutan' : 'onboarding';
+        screenRef.current = nextScreen;
+        setScreen(nextScreen);
+        syncAudioState({
+          musik: loaded.musik,
+          lagu: loaded.lagu,
+          suara: loaded.suara,
+          volMusik: loaded.volMusik,
+        });
+      })
+      .catch(() => {
+        // Fall back to initial localStorage snapshot cleanly
+      })
+      .finally(() => {
+        if (!active) return;
+        storageReadyRef.current = true;
+        setStorageReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Auto-start music only once user has finished initial name onboarding
   useEffect(() => {
     setAudioFallbackHandler(() => {
       setDb((prev) => {
         const next = { ...prev, lagu: 0 };
-        saveDB(next);
+        if (storageReadyRef.current) {
+          saveDB(next);
+          persistNativeDB(next);
+        }
         syncAudioState({
           musik: next.musik,
           lagu: 0,
@@ -290,16 +354,32 @@ export default function App() {
       });
     });
 
-    if (screenRef.current !== 'onboarding' && screenRef.current !== 'sambutan') {
+    if (
+      storageReadyRef.current &&
+      screenRef.current !== 'onboarding' &&
+      screenRef.current !== 'sambutan'
+    ) {
       startMusicEngine();
     }
 
     const unlockAudio = () => {
-      if (screenRef.current === 'onboarding' || screenRef.current === 'sambutan') return;
+      if (
+        !storageReadyRef.current ||
+        screenRef.current === 'onboarding' ||
+        screenRef.current === 'sambutan'
+      ) {
+        return;
+      }
       startMusicEngine();
     };
     const onVis = () => {
-      if (screenRef.current === 'onboarding' || screenRef.current === 'sambutan') return;
+      if (
+        !storageReadyRef.current ||
+        screenRef.current === 'onboarding' ||
+        screenRef.current === 'sambutan'
+      ) {
+        return;
+      }
       if (document.hidden) {
         pauseMusicForVisibility();
       } else {
@@ -325,6 +405,9 @@ export default function App() {
     if (err) {
       setMsg(err);
       setMsgIsError(true);
+    }
+    if (storageReadyRef.current) {
+      persistNativeDB(next);
     }
     syncAudioState({
       musik: next.musik,
@@ -472,14 +555,21 @@ export default function App() {
         setScreen('musik');
         return;
       }
+      if (cur === 'opsi-backup') {
+        setScreen('opsi-data');
+        return;
+      }
+      if (cur === 'export-mode' || cur === 'import-confirm' || cur === 'import-mode') {
+        setPendingImport(null);
+        setScreen('opsi-backup');
+        return;
+      }
       if (
         cur === 'kelola' ||
         cur === 'tgl-gajian' ||
         cur === 'ganti-nama' ||
         cur === 'hapus1' ||
-        cur === 'hapus2' ||
-        cur === 'import-confirm' ||
-        cur === 'import-mode'
+        cur === 'hapus2'
       ) {
         setScreen('opsi-data');
         return;
@@ -555,14 +645,18 @@ export default function App() {
     }
   };
 
-  const handleExportJson = async () => {
+  const handleExportJson = async (scope: BackupScope) => {
     try {
-      const content = buildBackupJson(db);
-      const filename = `buku-kas-data-${hariIni()}.json`;
+      const content = buildBackupJson(db, scope);
+      const filename =
+        scope === 'data'
+          ? `buku-kas-catatan-${hariIni()}.json`
+          : `buku-kas-semua-${hariIni()}.json`;
       const result = await saveExportFile(content, filename, 'application/json');
       if (result.canceled) {
         setMsg('Ekspor dibatalkan.');
         setMsgIsError(false);
+        setScreen('opsi-backup');
         return;
       }
       playSfx([988, 1319]);
@@ -572,9 +666,11 @@ export default function App() {
           : `Cadangan ${filename} berhasil diunduh.`
       );
       setMsgIsError(false);
+      setScreen('opsi-backup');
     } catch {
       setMsg('Gagal membuat file cadangan JSON.');
       setMsgIsError(true);
+      setScreen('opsi-backup');
     }
   };
 
@@ -582,13 +678,14 @@ export default function App() {
     if (!files || !files.length) return;
     try {
       const text = await files[0].text();
-      const { data, error } = parseBackupJson(text);
+      const { data, scope, error } = parseBackupJson(text);
       if (!data || error) {
         setMsg(error ?? 'File cadangan tidak valid.');
         setMsgIsError(true);
         return;
       }
       setPendingImport(data);
+      setPendingImportScope(scope);
       setMsg('');
       setMsgIsError(false);
       if (db.t.length > 0) {
@@ -606,16 +703,32 @@ export default function App() {
 
   const applyImportReplace = () => {
     if (!pendingImport) return;
-    const next: BkpDB = {
-      ...pendingImport,
-      namaUser: pendingImport.namaUser || db.namaUser,
-    };
+    const next: BkpDB =
+      pendingImportScope === 'data'
+        ? {
+            ...db,
+            t: pendingImport.t,
+            bulan: pendingImport.bulan,
+            kat: pendingImport.kat ?? { ...DEFAULT_KAT },
+            masuk: pendingImport.masuk ?? [...DEFAULT_MASUK],
+            ingat: pendingImport.ingat,
+            arah: pendingImport.arah ?? {},
+            lain: pendingImport.lain ?? db.lain,
+          }
+        : {
+            ...pendingImport,
+            namaUser: pendingImport.namaUser || db.namaUser,
+          };
     commitDB(next);
     setPendingImport(null);
     playSfx([988, 1319]);
-    setMsg(`Berhasil memulihkan ${next.t.length} catatan.`);
+    setMsg(
+      pendingImportScope === 'data'
+        ? `Berhasil memulihkan ${next.t.length} catatan (pengaturan perangkat tetap aman).`
+        : `Berhasil memulihkan ${next.t.length} catatan beserta pengaturan.`
+    );
     setMsgIsError(false);
-    setScreen('opsi-data');
+    setScreen('opsi-backup');
   };
 
   const applyImportMerge = () => {
@@ -640,7 +753,7 @@ export default function App() {
     playSfx([988, 1319]);
     setMsg(`${addedCount} catatan baru berhasil digabungkan.`);
     setMsgIsError(false);
-    setScreen('opsi-data');
+    setScreen('opsi-backup');
   };
 
   const handlePickMp3Files = async (files: FileList | null) => {
@@ -1049,6 +1162,10 @@ export default function App() {
   // Number counter helper for ledger rows
   let runningNo = 0;
 
+  if (!storageReady) {
+    return <div className="min-h-[100dvh] bg-[#3B2816]" aria-busy="true" />;
+  }
+
   return (
     <>
       <PixelScene timeMode={db.waktu} />
@@ -1270,7 +1387,7 @@ export default function App() {
                     Tidak ada pengeluaran {statusCategory.kat} di periode ini.
                   </div>
                 ) : (
-                  <div className="bkp-tx-scroll">
+                  <ChainScrollBox className="bkp-tx-scroll">
                     {statusDetailData.items.map((x) => (
                       <div key={x.id} className="bkp-card-item">
                         <div className="flex items-start justify-between gap-2">
@@ -1288,7 +1405,7 @@ export default function App() {
                         </div>
                       </div>
                     ))}
-                  </div>
+                  </ChainScrollBox>
                 )}
               </div>
 
@@ -1545,16 +1662,14 @@ export default function App() {
           isHome
           title="DATA"
           items={[
-            ...(db.t.length
-              ? [
-                  {
-                    label: isExporting ? 'MENYIAPKAN...' : 'BACKUP EXCEL',
-                    action: () => void handleExport(db.t, 'buku-kas-semua.xlsx'),
-                  },
-                ]
-              : []),
-            { label: 'EXPORT DATA', action: () => void handleExportJson() },
-            { label: 'IMPORT DATA', action: () => jsonInputRef.current?.click() },
+            {
+              label: 'BACKUP',
+              action: () => {
+                setMsg('');
+                setMsgIsError(false);
+                setScreen('opsi-backup');
+              },
+            },
             {
               label: 'KELOLA KATEGORI',
               action: () => {
@@ -1581,7 +1696,7 @@ export default function App() {
                 setScreen('ganti-nama');
               },
             },
-            { label: 'HAPUS DATA', action: () => setScreen('hapus1') },
+            { label: 'HAPUS DATA', danger: true, action: () => setScreen('hapus1') },
           ]}
           footer={
             msg ? (
@@ -1593,6 +1708,76 @@ export default function App() {
             ) : null
           }
           onBack={() => setScreen('opsi')}
+        />
+      )}
+
+      {screen === 'opsi-backup' && (
+        <MenuBox
+          isHome
+          title="BACKUP"
+          items={[
+            ...(db.t.length
+              ? [
+                  {
+                    label: isExporting ? 'MENYIAPKAN...' : 'BACKUP EXCEL',
+                    action: () => void handleExport(db.t, 'buku-kas-semua.xlsx'),
+                  },
+                ]
+              : []),
+            {
+              label: 'EXPORT DATA',
+              action: () => {
+                setMsg('');
+                setMsgIsError(false);
+                setScreen('export-mode');
+              },
+            },
+            { label: 'IMPORT DATA', action: () => jsonInputRef.current?.click() },
+          ]}
+          footer={
+            msg ? (
+              <div className="bkp-box text-center">
+                <div className={`bkp-msg mt-0 text-[18px] ${msgIsError ? 'bkp-msg-error' : ''}`}>
+                  {msg}
+                </div>
+              </div>
+            ) : null
+          }
+          onBack={() => {
+            setMsg('');
+            setMsgIsError(false);
+            setScreen('opsi-data');
+          }}
+        />
+      )}
+
+      {screen === 'export-mode' && (
+        <MenuBox
+          isHome
+          title="EXPORT DATA"
+          items={[
+            {
+              label: 'DATA SAJA',
+              action: () => void handleExportJson('data'),
+            },
+            {
+              label: 'SEMUA DATA',
+              action: () => void handleExportJson('all'),
+            },
+          ]}
+          footer={
+            <div className="bkp-box bkp-note-box">
+              <div className="bkp-note-item">
+                <span className="bkp-note-label">DATA SAJA</span>
+                <span className="bkp-note-desc">Catatan, kategori &amp; ingatan.</span>
+              </div>
+              <div className="bkp-note-item">
+                <span className="bkp-note-label">SEMUA DATA</span>
+                <span className="bkp-note-desc">Termasuk nama &amp; pengaturan.</span>
+              </div>
+            </div>
+          }
+          onBack={() => setScreen('opsi-backup')}
         />
       )}
 
@@ -1690,7 +1875,7 @@ export default function App() {
               label: 'BATAL',
               action: () => {
                 setPendingImport(null);
-                setScreen('opsi-data');
+                setScreen('opsi-backup');
               },
             },
           ]}
@@ -1715,7 +1900,7 @@ export default function App() {
               label: 'BATAL',
               action: () => {
                 setPendingImport(null);
-                setScreen('opsi-data');
+                setScreen('opsi-backup');
               },
             },
           ]}
@@ -1793,6 +1978,9 @@ export default function App() {
                 stopMusicEngine();
                 void clearSongs().catch(() => {
                   // Ignore IndexedDB errors on restricted environments
+                });
+                void clearNativeDB().catch(() => {
+                  // Ignore native filesystem errors on restricted environments
                 });
                 setSongs([]);
                 try {
@@ -2082,24 +2270,35 @@ export default function App() {
               <input
                 ref={namaInputRef}
                 type="text"
+                inputMode="text"
+                enterKeyHint="next"
                 required
                 aria-label="Nama"
                 placeholder={jenis === 'in' ? 'Sumber pemasukan' : 'Nama barang'}
                 className="bkp-input"
                 value={nama}
                 onChange={(e) => handleNamaChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    jmlInputRef.current?.focus();
+                  }
+                }}
               />
 
               <input
-                type="number"
-                min={1}
+                ref={jmlInputRef}
+                type="text"
                 inputMode="numeric"
+                pattern="[0-9]*"
+                enterKeyHint="done"
+                autoComplete="off"
                 required
                 aria-label="Jumlah"
                 placeholder="Jumlah (Rp)"
                 className="bkp-input tabular-nums"
                 value={jml}
-                onChange={(e) => setJml(e.target.value)}
+                onChange={(e) => setJml(e.target.value.replace(/\D+/g, ''))}
               />
 
               <select
@@ -2205,8 +2404,8 @@ export default function App() {
             ) : filteredEntries.length === 0 ? (
               <div>Tidak ada catatan yang cocok dengan pencarian.</div>
             ) : (
-              <div className="bkp-tx-scroll">
-                {/* Mobile stacked view (< 640px) */}
+              <ChainScrollBox className="bkp-tx-scroll">
+                {/* Mobile compact stacked view (< 640px) */}
                 <div className="sm:hidden">
                   {groupedDates.map(([dateKey, items]) => {
                     const dayIn = items
@@ -2217,18 +2416,31 @@ export default function App() {
                       .reduce((s, x) => s + x.jml, 0);
                     return (
                       <div key={dateKey} className="mb-3 last:mb-0">
+                        <div className="bkp-date-header tabular-nums">
+                          <span>
+                            Tgl {dateKey.slice(8)}/{dateKey.slice(5, 7)}
+                          </span>
+                          <span className="flex gap-2">
+                            {dayIn > 0 && (
+                              <span className="text-[#80ff90]">+{rp(dayIn)}</span>
+                            )}
+                            {dayOut > 0 && (
+                              <span className="text-[#ffb8a8]">-{rp(dayOut)}</span>
+                            )}
+                          </span>
+                        </div>
                         {items.map((x) => {
                           runningNo += 1;
                           const isInc = x.tipe === 'in';
                           return (
                             <div key={x.id} className="bkp-card-item">
-                              <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0 flex-1">
-                                  <div className="break-words text-[19px] leading-tight text-[#fff0c8]">
+                                  <div className="break-words text-[18px] leading-tight text-[#fff0c8]">
                                     {x.nama}
                                   </div>
                                   <div className="text-[15px] text-[#e5cfa8]">
-                                    #{runningNo} · {x.tgl.slice(8)}/{x.tgl.slice(5, 7)} · {x.kat}
+                                    #{runningNo} · {x.kat}
                                   </div>
                                 </div>
                                 <div
@@ -2238,34 +2450,32 @@ export default function App() {
                                   {isInc ? '+' : '-'}
                                   {rp(x.jml)}
                                 </div>
-                              </div>
-                              <div className="mt-1.5 flex justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  className="bkp-btn min-w-[38px]"
-                                  aria-label="Ubah"
-                                  onClick={() => handleStartEdit(x)}
-                                >
-                                  ✎ Ubah
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`bkp-btn min-w-[38px] ${
-                                    deleteArmId === x.id ? 'bg-[#8f2424] border-[#ffe060]' : ''
-                                  }`}
-                                  aria-label="Hapus"
-                                  onClick={() => handleDeleteClick(x.id)}
-                                >
-                                  {deleteArmId === x.id ? 'Yakin?' : '✖ Hapus'}
-                                </button>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <button
+                                    type="button"
+                                    className="bkp-btn bkp-icon-btn"
+                                    aria-label="Ubah"
+                                    title="Ubah"
+                                    onClick={() => handleStartEdit(x)}
+                                  >
+                                    ✎
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={`bkp-btn bkp-icon-btn ${
+                                      deleteArmId === x.id ? 'is-armed' : ''
+                                    }`}
+                                    aria-label="Hapus"
+                                    title="Hapus"
+                                    onClick={() => handleDeleteClick(x.id)}
+                                  >
+                                    {deleteArmId === x.id ? 'Yakin?' : '✖'}
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           );
                         })}
-                        <div className="border-b-2 border-dashed border-[#b87838] pt-1.5 pb-1.5 text-[16px] text-[#ffe060] tabular-nums">
-                          Total tgl {Number(dateKey.slice(8))}:{' '}
-                          <span className="text-[#80ff90]">+{rp(dayIn)}</span> | -{rp(dayOut)}
-                        </div>
                       </div>
                     );
                   })}
@@ -2285,6 +2495,18 @@ export default function App() {
                             .filter((x) => x.tipe !== 'in')
                             .reduce((s, x) => s + x.jml, 0);
                           return [
+                            <tr key={`tot-${dateKey}`} className="bkp-day-row">
+                              <td colSpan={6} className="tabular-nums">
+                                Tgl {dateKey.slice(8)}/{dateKey.slice(5, 7)}:{' '}
+                                {dayIn > 0 && (
+                                  <span style={{ color: '#80ff90' }}>+{rp(dayIn)}</span>
+                                )}
+                                {dayIn > 0 && dayOut > 0 && ' | '}
+                                {dayOut > 0 && (
+                                  <span style={{ color: '#ffb8a8' }}>-{rp(dayOut)}</span>
+                                )}
+                              </td>
+                            </tr>,
                             ...items.map((x) => {
                               tableNo += 1;
                               const isInc = x.tipe === 'in';
@@ -2306,18 +2528,20 @@ export default function App() {
                                   <td className="whitespace-nowrap text-right">
                                     <button
                                       type="button"
-                                      className="bkp-btn mr-1 min-h-[32px] min-w-[32px] px-2 py-0.5"
+                                      className="bkp-btn bkp-icon-btn mr-1"
                                       aria-label="Ubah"
+                                      title="Ubah"
                                       onClick={() => handleStartEdit(x)}
                                     >
                                       ✎
                                     </button>
                                     <button
                                       type="button"
-                                      className={`bkp-btn min-h-[32px] min-w-[32px] px-2 py-0.5 ${
-                                        deleteArmId === x.id ? 'bg-[#8f2424] border-[#ffe060]' : ''
+                                      className={`bkp-btn bkp-icon-btn ${
+                                        deleteArmId === x.id ? 'is-armed' : ''
                                       }`}
                                       aria-label="Hapus"
+                                      title="Hapus"
                                       onClick={() => handleDeleteClick(x.id)}
                                     >
                                       {deleteArmId === x.id ? 'Yakin?' : '✖'}
@@ -2326,20 +2550,13 @@ export default function App() {
                                 </tr>
                               );
                             }),
-                            <tr key={`tot-${dateKey}`} className="bkp-day-row">
-                              <td colSpan={6} className="tabular-nums">
-                                Total tgl {Number(dateKey.slice(8))}:{' '}
-                                <span style={{ color: '#80ff90' }}>Masuk {rp(dayIn)}</span> | Keluar{' '}
-                                {rp(dayOut)}
-                              </td>
-                            </tr>,
                           ];
                         });
                       })()}
                     </tbody>
                   </table>
                 </div>
-              </div>
+              </ChainScrollBox>
             )}
           </div>
 

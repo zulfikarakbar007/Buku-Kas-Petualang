@@ -127,7 +127,7 @@ export function PixelScene({ timeMode }: PixelSceneProps) {
       const [a, b, gn, bk, rm, tn, aw, ab] = warna.map(
         (x) => `rgb(${Math.round(x[0])},${Math.round(x[1])},${Math.round(x[2])})`
       );
-      const G = Math.round(H * 0.82);
+      const G = Math.round(H * 0.88);
 
       // Sky gradient (banded pixel steps)
       for (let i = 0; i < 24; i++) {

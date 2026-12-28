@@ -204,33 +204,61 @@ export function saveDB(db: BkpDB): string | null {
   }
 }
 
-export function buildBackupJson(db: BkpDB): string {
+export type BackupScope = 'data' | 'all';
+
+export function buildBackupJson(db: BkpDB, scope: BackupScope = 'all'): string {
+  const payloadData =
+    scope === 'data'
+      ? {
+          t: db.t,
+          bulan: db.bulan,
+          kat: db.kat,
+          masuk: db.masuk,
+          ingat: db.ingat,
+          arah: db.arah,
+          lain: db.lain,
+        }
+      : db;
+
   const payload = {
     app: 'buku-kas-petualang',
-    version: 2,
+    version: 3,
+    scope,
     exportedAt: new Date().toISOString(),
-    data: db,
+    data: payloadData,
   };
   return JSON.stringify(payload, null, 2);
 }
 
-export function parseBackupJson(raw: string): { data: BkpDB | null; error: string | null } {
+export function parseBackupJson(raw: string): {
+  data: BkpDB | null;
+  scope: BackupScope;
+  error: string | null;
+} {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object') {
-      return { data: null, error: 'Format file cadangan tidak valid.' };
+      return { data: null, scope: 'all', error: 'Format file cadangan tidak valid.' };
     }
-    const candidate =
-      parsed.app === 'buku-kas-petualang' && parsed.data && typeof parsed.data === 'object'
-        ? (parsed.data as Partial<BkpDB>)
-        : (parsed as Partial<BkpDB>);
+    const isWrapped =
+      parsed.app === 'buku-kas-petualang' && parsed.data && typeof parsed.data === 'object';
+    const candidate = isWrapped ? (parsed.data as Partial<BkpDB>) : (parsed as Partial<BkpDB>);
+    const scope: BackupScope = isWrapped && parsed.scope === 'data' ? 'data' : 'all';
 
     if (!Array.isArray(candidate.t)) {
-      return { data: null, error: 'File JSON bukan cadangan Buku Kas Petualang.' };
+      return {
+        data: null,
+        scope: 'all',
+        error: 'File JSON bukan cadangan Buku Kas Petualang.',
+      };
     }
-    return { data: sanitizeDB(candidate), error: null };
+    return { data: sanitizeDB(candidate), scope, error: null };
   } catch {
-    return { data: null, error: 'Gagal membaca file JSON. Pastikan file tidak rusak.' };
+    return {
+      data: null,
+      scope: 'all',
+      error: 'Gagal membaca file JSON. Pastikan file tidak rusak.',
+    };
   }
 }
 

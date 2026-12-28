@@ -94,8 +94,9 @@ export function RpgStatusRecap({
   const spendDelta = typeof prevKeluar === 'number' && prevKeluar > 0 ? keluar - prevKeluar : null;
 
   return (
-    <div className="bkp-box tabular-nums">
-      {/* HP Dompet Bar */}
+    <div className="bkp-box bkp-status-box tabular-nums">
+      <div className="bkp-status-scroll">
+        {/* HP Dompet Bar */}
       <div className="mb-3 rounded-[2px] border-2 border-[#b87838] bg-[#382010] p-2">
         <div className="mb-1 flex items-baseline justify-between gap-2 text-[17px]">
           <span className="font-['Press_Start_2P'] text-[10px] text-[#ffe060]">
@@ -225,6 +226,7 @@ export function RpgStatusRecap({
             </div>
           </>
         )}
+      </div>
       </div>
     </div>
   );

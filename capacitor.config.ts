@@ -4,10 +4,10 @@ const config: CapacitorConfig = {
   appId: 'com.petualang.bukukas',
   appName: 'Buku Kas Petualang',
   webDir: 'dist',
-  backgroundColor: '#2f5e3b',
+  backgroundColor: '#3B2816',
   android: {
     allowMixedContent: false,
-    captureInput: true,
+    captureInput: false,
   },
 };
 

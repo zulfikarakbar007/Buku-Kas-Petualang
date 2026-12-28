@@ -43,7 +43,7 @@ body {
   z-index: 1;
   max-width: 760px;
   margin: 0 auto;
-  padding: max(18px, env(safe-area-inset-top, 0px)) 12px calc(18vh + max(24px, env(safe-area-inset-bottom, 0px)));
+  padding: max(48px, calc(env(safe-area-inset-top, 0px) + 16px)) 12px calc(12vh + max(24px, env(safe-area-inset-bottom, 0px)));
 }
 
 .bkp-home {
@@ -51,8 +51,8 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding-top: max(14px, env(safe-area-inset-top, 0px));
-  padding-bottom: calc(20vh + max(16px, env(safe-area-inset-bottom, 0px)));
+  padding-top: max(46px, calc(env(safe-area-inset-top, 0px) + 16px));
+  padding-bottom: calc(13vh + max(20px, env(safe-area-inset-bottom, 0px)));
 }
 
 .bkp-home .bkp-title {
@@ -88,6 +88,40 @@ body {
 
 .bkp-home .bkp-box + .bkp-box {
   margin-top: 10px;
+}
+
+.bkp-home .bkp-box.bkp-note-box {
+  padding: 18px 20px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bkp-note-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bkp-note-item + .bkp-note-item {
+  padding-top: 10px;
+  border-top: 1px dashed rgba(232, 216, 168, 0.35);
+}
+
+.bkp-note-label {
+  font-family: "Press Start 2P", monospace;
+  font-size: 9px;
+  line-height: 1.4;
+  color: #ffe060;
+  text-shadow: 2px 2px #382010;
+  letter-spacing: 0.3px;
+}
+
+.bkp-note-desc {
+  font-size: 16px;
+  line-height: 1.25;
+  color: #f3e2bf;
 }
 
 .bkp-home .bkp-menu-btn {
@@ -194,6 +228,22 @@ body {
 .bkp-menu:not(:focus-within) .bkp-menu-btn.is-active {
   color: #ffe060;
   outline: 0;
+}
+
+.bkp-menu-btn.is-danger {
+  color: #ff685c;
+  text-shadow:
+    -1.5px -1.5px 0 #140804,
+     1.5px -1.5px 0 #140804,
+    -1.5px  1.5px 0 #140804,
+     1.5px  1.5px 0 #140804,
+     0px    2px   0 #140804;
+}
+
+.bkp-menu-btn.is-danger:hover,
+.bkp-menu-btn.is-danger:focus,
+.bkp-menu-btn.is-danger:focus-visible {
+  color: #ff8e84;
 }
 
 .bkp-btn,
@@ -343,8 +393,22 @@ body {
 .bkp-ledger {
   max-width: 560px;
   width: 90%;
-  padding: max(12px, env(safe-area-inset-top, 0px)) 6px calc(14vh + max(18px, env(safe-area-inset-bottom, 0px)));
+  padding: max(48px, calc(env(safe-area-inset-top, 0px) + 16px)) 6px calc(11vh + max(20px, env(safe-area-inset-bottom, 0px)));
   font-size: 18px;
+}
+
+@media (min-width: 768px) {
+  .bkp-main {
+    padding-top: max(20px, env(safe-area-inset-top, 0px));
+  }
+
+  .bkp-home {
+    padding-top: max(16px, env(safe-area-inset-top, 0px));
+  }
+
+  .bkp-ledger {
+    padding-top: max(16px, env(safe-area-inset-top, 0px));
+  }
 }
 
 .bkp-ledger .bkp-title {
@@ -537,14 +601,80 @@ body {
   box-shadow: 2px 4px 0 rgba(0, 0, 0, 0.3);
 }
 
-/* Inner scrollable container showing ~3 transaction items inside the box */
-.bkp-tx-scroll {
-  max-height: 320px;
+/* Fixed-height STATUS card where the entire content scrolls cleanly inside the frame */
+.bkp-ledger .bkp-box.bkp-status-box {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px;
+  max-height: min(calc(100dvh - 305px), 460px);
+}
+
+@media (min-width: 768px) {
+  .bkp-ledger .bkp-box.bkp-status-box {
+    max-height: min(calc(100dvh - 255px), 480px);
+  }
+}
+
+.bkp-status-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
   padding-right: 6px;
   scrollbar-width: thin;
   scrollbar-color: #b87838 #382010;
+}
+
+/* Clean date separator header with daily totals */
+.bkp-date-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 7px;
+  margin-bottom: 2px;
+  background: #382010;
+  border: 1px solid #b87838;
+  border-radius: 2px;
+  font-size: 16px;
+  color: #ffe060;
+}
+
+/* Compact square icon buttons for ledger edit/delete actions */
+.bkp-ledger .bkp-btn.bkp-icon-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.bkp-ledger .bkp-btn.bkp-icon-btn.is-armed {
+  width: auto;
+  padding: 0 7px;
+  background: #a82828;
+  border-color: #ffe060;
+  color: #fff;
+  font-size: 15px;
+}
+
+/* Inner scrollable container for ledger transactions and RINCIAN POS */
+.bkp-tx-scroll {
+  max-height: 320px;
+  overflow-y: auto;
+  overflow-x: auto;
+  overscroll-behavior: auto;
+  touch-action: pan-x pan-y;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #b87838 #382010;
+}
+
+.bkp-tx-scroll .bkp-table-wrap {
+  overflow: visible;
 }
 
 @media (min-width: 640px) {
@@ -554,24 +684,28 @@ body {
   }
 }
 
-.bkp-tx-scroll::-webkit-scrollbar {
+.bkp-tx-scroll::-webkit-scrollbar,
+.bkp-status-scroll::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-.bkp-tx-scroll::-webkit-scrollbar-track {
+.bkp-tx-scroll::-webkit-scrollbar-track,
+.bkp-status-scroll::-webkit-scrollbar-track {
   background: #382010;
   border: 1px solid #241309;
   border-radius: 2px;
 }
 
-.bkp-tx-scroll::-webkit-scrollbar-thumb {
+.bkp-tx-scroll::-webkit-scrollbar-thumb,
+.bkp-status-scroll::-webkit-scrollbar-thumb {
   background: #b87838;
   border: 1px solid #ffe060;
   border-radius: 2px;
 }
 
-.bkp-tx-scroll::-webkit-scrollbar-thumb:hover {
+.bkp-tx-scroll::-webkit-scrollbar-thumb:hover,
+.bkp-status-scroll::-webkit-scrollbar-thumb:hover {
   background: #d89648;
 }
 
